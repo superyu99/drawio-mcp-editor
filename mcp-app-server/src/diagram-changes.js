@@ -93,11 +93,22 @@ function cells(xml) {
 const fields = ['label', 'style', 'parent', 'source', 'target'];
 const scalar = value => String(value ?? '').slice(0, 240);
 function describe(cell) { return {id:cell.id, page:cell.page, kind:cell.kind, label:scalar(cell.label)}; }
+// Round only the comparison key; preserve the original XML and diff values.
+const geometryKeys = new Set(['x', 'y', 'width', 'height']);
+function geometryValue(key, value)
+{
+  if (!geometryKeys.has(key) || typeof value !== 'string' || value.length > 128) return value;
+  const text = value.trim();
+  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(text)) return value;
+  const number = Number(text);
+  return Number.isFinite(number) ? Number(number.toFixed(2)) : value;
+}
+
 function changed(old, current) {
   const fieldsChanged = {};
   for (const k of fields) if (old[k] !== current[k]) fieldsChanged[k] = {from:scalar(old[k]), to:scalar(current[k])};
   for (const k of ['geometry','extra']) {
-    if (JSON.stringify(old[k]) !== JSON.stringify(current[k])) fieldsChanged[k] = {from:old[k],to:current[k]};
+    if (JSON.stringify(old[k], geometryValue) !== JSON.stringify(current[k], geometryValue)) fieldsChanged[k] = {from:old[k],to:current[k]};
   }
   return fieldsChanged;
 }

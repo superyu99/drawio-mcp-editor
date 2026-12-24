@@ -22,6 +22,45 @@ test('structural diff captures add, delete, move, rename and edge rewiring',()=>
   assert.equal(d.modified.find(x=>x.id==='e').changes.target.to,'c');
 });
 
+test('geometry formatting alone does not obscure a label edit', function()
+{
+  const before = model('FFT butterfly', '35.0').replaceAll('y="30" width="100" height="40"', 'y="30.0" width="100.00" height="40.0"');
+  const after = model('FFT', '35');
+  const diff = diffDiagramXml(before, after);
+  assert.equal(diff.modified.length, 1);
+  assert.deepEqual(diff.modified[0].changes, {label:{from:'FFT butterfly', to:'FFT'}});
+});
+
+test('numeric labels stay literal even when coordinates are reformatted', function()
+{
+  const diff = diffDiagramXml(model('35.0', '35.0'), model('35', '35'));
+  assert.deepEqual(diff.modified[0].changes, {label:{from:'35.0', to:'35'}});
+});
+
+test('real fractional moves retain original geometry strings', function()
+{
+  const diff = diffDiagramXml(model('A', '35.0'), model('A', '35.10'));
+  assert.equal(diff.modified[0].changes.geometry.from.x, '35.0');
+  assert.equal(diff.modified[0].changes.geometry.to.x, '35.10');
+});
+
+test('geometry compares at two decimal places and falls back to literal invalid values', function()
+{
+  for (const [left, right] of [['-0.00', '0'], ['+.50', '5e-1'], ['-0035.00', '-3.5E+1'], ['35.004', '35'], ['35.009', '35.01']])
+  {
+    assert.deepEqual(diffDiagramXml(model('A', left), model('A', right)).modified, []);
+  }
+
+  const long = '0'.repeat(100000);
+  for (const [left, right] of [['35.01', '35'], ['1e999999', '2e999999'],
+    ['', '0'], ['0x10', '16'], ['NaN', 'Infinity'], [long, '0'], ['1e' + long, '1']])
+  {
+    const diff = diffDiagramXml(model('A', left), model('A', right));
+    assert.equal(diff.modified.length, 1);
+    assert.equal(diff.modified[0].changes.geometry.from.x, left);
+  }
+});
+
 test('handles compressed draw.io page and object-wrapped mxCells',()=>{
   const wrap=(label)=>`<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><object id="k" label="${label}"><mxCell vertex="1" parent="1"><mxGeometry x="10" y="20" width="60" height="35" as="geometry"/></mxCell></object></root></mxGraphModel>`;
   assert.equal(diffDiagramXml(asCompressed(wrap('Q')),asCompressed(wrap('K'))).modified[0].changes.label.to,'K');
