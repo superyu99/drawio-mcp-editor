@@ -77,4 +77,4 @@ node -e "fetch('http://127.0.0.1:41391/__drawio_health__',{signal:AbortSignal.ti
 - `get_snapshot` 返回临时 PNG。`export_diagram` 导出持久文件；同名重复导出会覆盖。每个 MCP 进程仅允许一个后台渲染任务，遇到 `RENDER_BUSY` 请等当前任务结束。离线包不保证图中外链图片和字体可用。
 - 升级前先保存画布、备份配置。新包解压到新目录，按第 1 步复用或下载 Editor，再重复第 2–4 步，保留自定义导出目录。若需要更新正在使用的静态资源，先关闭相关窗口并停止确认属于旧安装的 `serve-local-editor.js`，或重启电脑。不要删除旧资源后继续复用旧服务。
 
-开发测试：在 `mcp-app-server` 运行 `npm ci`、`npm test -- --test-concurrency=1`。历史说明见 [旧版 README](README_LEGACY.md)。本项目不是官方发行版，随包保留上游许可与修订信息。
+开发测试：在 `mcp-app-server` 运行 `npm ci`、`npm test -- --test-concurrency=1`。Editor 安装脚本会在本地资源目录保留上游许可与修订信息。
