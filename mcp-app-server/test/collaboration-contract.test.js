@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import vm from 'node:vm';
 const source=fs.readFileSync(new URL('../src/shared.js',import.meta.url),'utf8');
 const skill=fs.readFileSync(new URL('../../plugins/cursor/skills/drawio/SKILL.md',import.meta.url),'utf8');
 const legacy=fs.readFileSync(new URL('../../plugins/cursor/skills/drawio/references/desktop-cli-legacy.md',import.meta.url),'utf8');
@@ -10,6 +11,44 @@ test('Finish editing saves human event once and includes conflict token',()=>{
   assert.match(source,/get_diagram_changes/);
   assert.match(source,/app\.updateModelContext/);
 });
+test('human edit summaries are optional, non-retrying and scoped to capable hosts or Cursor', async function()
+{
+  const calls = [], warnings = [];
+  const app =
+  {
+    getHostCapabilities() { return {}; },
+    getHostVersion() { return {name:'Other IDE'}; },
+    updateModelContext(payload) { calls.push(payload); }
+  };
+  const notify = vm.runInNewContext(source.slice(source.indexOf('async function notifyHumanEdit('),
+    source.indexOf('async function finishEdit(')) + 'notifyHumanEdit',
+    {app, console:{warn: function(...args) { warnings.push(args); }}});
+  await notify('demo');
+  assert.equal(calls.length, 0);
+  app.getHostVersion = function() { return {name:'Cursor'}; };
+  await notify('demo', {label:'changed'});
+  assert.match(calls[0].content[0].text, /demo.*changed/);
+  app.getHostVersion = undefined;
+  app.getHostCapabilities = function() { return {updateModelContext:{}}; };
+  await notify('demo');
+  assert.equal(calls.length, 2);
+  assert.equal(warnings.length, 0);
+  app.updateModelContext = function()
+  {
+    calls.push(null);
+    throw Error('unsupported');
+  };
+  await notify('demo');
+  app.updateModelContext = async function()
+  {
+    calls.push(null);
+    throw Error('unexpected response');
+  };
+  await notify('demo');
+  assert.equal(calls.length, 4);
+  assert.equal(warnings.length, 2);
+});
+
 test('update_diagram updates current XML and viewer polls current file',()=>{
   assert.match(source,/registerAppTool\(server, "update_diagram"/);
   assert.match(source,/registerAppTool\(server, "poll_diagram"/);
