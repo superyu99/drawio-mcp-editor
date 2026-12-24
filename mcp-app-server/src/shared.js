@@ -6775,10 +6775,11 @@ async function notifyHumanEdit(name, event)
     if (!app.getHostCapabilities?.()?.updateModelContext &&
         !/^Cursor(?: |$)/i.test(app.getHostVersion?.()?.name || '')) return;
 
-    var brief = event ? JSON.stringify(event) : 'See get_diagram_changes for the saved event';
-    if (brief.length > 5000) brief = 'large human edit; call get_diagram_changes for details';
-    var text = 'Human edit committed to ' + name + '. Changes: ' + brief +
-      '. Full current XML: get_current_diagram({name:"' + name + '"}).';
+    var brief = event ? JSON.stringify(event) : '';
+    var text = brief && brief.length <= 5000
+      ? 'Human edit committed to ' + name + '. Changes: ' + brief +
+        '. Full current XML: get_current_diagram({name:"' + name + '"}).'
+      : 'Human edit saved. Call get_diagram_changes({name:"' + name + '"}).';
     await app.updateModelContext({content:[{type:'text', text:text}]}, {timeout:3000});
   }
   catch (error)

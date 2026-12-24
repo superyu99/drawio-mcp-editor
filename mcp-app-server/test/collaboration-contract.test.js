@@ -28,6 +28,8 @@ test('human edit summaries are optional, non-retrying and scoped to capable host
   app.getHostVersion = function() { return {name:'Cursor'}; };
   await notify('demo', {label:'changed'});
   assert.match(calls[0].content[0].text, /demo.*changed/);
+  await notify('demo-ab12', {label:'x'.repeat(5000)});
+  assert.equal(calls.pop().content[0].text, 'Human edit saved. Call get_diagram_changes({name:"demo-ab12"}).');
   app.getHostVersion = undefined;
   app.getHostCapabilities = function() { return {updateModelContext:{}}; };
   await notify('demo');
