@@ -45,7 +45,7 @@ test('each human save is an independent event; XML has only one current file',()
     assert.equal(store.changes(name)[1].changes.modified[0].changes.label.to,'Attention Updated');
     assert.equal(store.get(name),model('Attention Updated',80));
     assert.equal(store.resolve(name).path,file);
-    assert.deepEqual(fs.readdirSync(store.directory).sort(),['attention-block.changes.jsonl','attention-block.drawio']);
+    assert.deepEqual(fs.readdirSync(store.directory).sort(),[`${name}.changes.jsonl`,`${name}.drawio`]);
     assert.equal(store.changes(name).length,2); // reading doesn't clear
   } finally {fs.rmSync(tmp,{recursive:true,force:true});}
 });

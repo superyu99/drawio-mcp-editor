@@ -14,6 +14,7 @@ import { buildHtml, processAppBundle, processMermaidBundle, processElkBundle, cr
 import { resolveIconServiceUrl } from "../../shared/icon-search.js";
 import { libavoidUrls } from "./libavoid-versions.js";
 import { startEditorHost, findEditorDirectory } from "./editor-host.js";
+import { ensureEditor } from "./ensure-editor.js";
 import { resolveEditorEndpoints } from "./editor-endpoints.js";
 import { readOfflineViewerAssets } from "./offline-assets.js";
 import { createRuntimeIdentity, runtimeLog } from "./runtime-identity.js";
@@ -199,15 +200,26 @@ if (fs.existsSync(shapeIndexPath))
 // disable icon supplementation entirely).
 const iconServiceUrl = resolveIconServiceUrl(offlineMode ? "off" : process.env.DRAWIO_ICON_SERVICE_URL);
 
-// Built-in draw.io Editor, served on an ephemeral loopback port by the stdio process.
-// No IDE extension dependency or separately managed HTTP daemon.
-// In Remote SSH the Cursor viewer uses a LOCAL assets origin while the remote
-// snapshot browser needs this machine's OWN local Editor HTTP server. The
-// override also forces the remote snapshot host to use port 0 (even if an old
-// DRAWIO_EDITOR_PORT=41391 remains in the environment).
-const hasClientEditor = Boolean(String(process.env.DRAWIO_VIEWER_EDITOR_URL || '').trim());
-const editorHost = await startEditorHost(process.env.DRAWIO_EDITOR_DIR,
-  hasClientEditor ? {port:0} : {fallbackToEphemeral:true});
+// An explicit client origin belongs to the IDE machine, never probe it from stdio.
+const editorDirectory = process.env.DRAWIO_EDITOR_DIR || findEditorDirectory();
+const client = resolveEditorEndpoints(null);
+let editorHost = null;
+if (runtime.mode !== 'stdio')
+{
+  editorHost = await startEditorHost(editorDirectory, client.viewerUrl ? {port:0} : {fallbackToEphemeral:true});
+}
+else if (!client.viewerUrl)
+{
+  try
+  {
+    const url = await ensureEditor(editorDirectory);
+    editorHost = {url};
+  }
+  catch (error)
+  {
+    console.error('[drawio] Local Edit unavailable:', error.message);
+  }
+}
 const editorEndpoints = resolveEditorEndpoints(editorHost?.url);
 const viewerEditorUrl = editorEndpoints.viewerUrl;
 const snapshotEditorUrl = editorEndpoints.snapshotUrl;
@@ -432,8 +444,8 @@ async function startStreamableHTTPServer()
 
 async function startStdioServer()
 {
-  await createServer(html, { domain: process.env.DOMAIN, xmlReference, mermaidReference, shapeIndex, iconServiceUrl, buildId, offline: offlineMode, editorUrl: snapshotEditorUrl, viewerEditorUrl }).connect(new StdioServerTransport());
-  runtimeLog(runtime, "ready", { editor: editorHost ? "available" : "missing", editorUrl: snapshotEditorUrl || "none", viewerEditorUrl: viewerEditorUrl || "none" });
+  await createServer(html, { domain: process.env.DOMAIN, xmlReference, mermaidReference, shapeIndex, iconServiceUrl, buildId, offline: offlineMode, editorDirectory, editorUrl: snapshotEditorUrl, viewerEditorUrl }).connect(new StdioServerTransport());
+  runtimeLog(runtime, "ready", { editor: client.viewerUrl ? "external" : editorHost ? "available" : "missing", editorUrl: snapshotEditorUrl || "none", viewerEditorUrl: viewerEditorUrl || "none" });
 }
 
 async function main()

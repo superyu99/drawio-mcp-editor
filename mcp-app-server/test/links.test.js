@@ -35,7 +35,7 @@ after(async function()
 
 async function linkFor(args)
 {
-  const result = await client.callTool({ name: "create_diagram", arguments: args });
+  const result = await client.callTool({ name: "create_diagram", arguments: {name:'link-test', ...args} });
   const block = result.content.find(function(item)
   {
     return item.type === "text" && item.text.includes("https://app.diagrams.net/");

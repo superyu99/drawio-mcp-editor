@@ -35,7 +35,7 @@ after(async function()
 
 function call(name, args)
 {
-  return client.callTool({ name: name, arguments: args });
+  return client.callTool({ name, arguments: name === 'create_diagram' ? {name:'input-test', ...args} : args });
 }
 
 function payload(result)
@@ -142,7 +142,7 @@ test("tools/list advertises the strict schemas", async function()
   assert.deepEqual(create.properties.direction.enum, ["vertical", "horizontal"]);
   assert.deepEqual(create.properties.routing.enum, ["libavoid"]);
   assert.equal(create.properties.postLayout.type, "string");
-  assert.equal(create.required, undefined);
+  assert.deepEqual(create.required, ['name']);
   assert.deepEqual(reference.properties.format.enum, ["xml", "mermaid"]);
   assert.deepEqual(reference.required, ["format"]);
 });

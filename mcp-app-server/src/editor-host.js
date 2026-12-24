@@ -138,6 +138,18 @@ export function findEditorDirectory() {
   return fs.existsSync(path.join(bundledEditor, 'index.html')) && fs.existsSync(path.join(bundledEditor, 'js/app.min.js')) ? bundledEditor : null;
 }
 
+export const editorHealth = {service:'drawio-editor', protocolVersion:1, ready:true};
+
+export function editorAsset(root, pathname)
+{
+  const name = decodeURIComponent(pathname);
+  const file = path.resolve(root, '.' + (name === '/' ? '/index.html' : name));
+  if (!file.startsWith(root + path.sep)) return null;
+  const resolved = fs.realpathSync(file);
+  if (!resolved.startsWith(root + path.sep) || !fs.statSync(resolved).isFile()) return null;
+  return {file:resolved, type:types[path.extname(resolved).toLowerCase()] || 'application/octet-stream'};
+}
+
 export async function startEditorHost(directory = process.env.DRAWIO_EDITOR_DIR, options = {}) {
   directory ||= findEditorDirectory();
   if (!directory) {
@@ -149,26 +161,25 @@ export async function startEditorHost(directory = process.env.DRAWIO_EDITOR_DIR,
     throw new Error('Editor directory requires index.html and js/app.min.js: ' + root);
 
   const server = http.createServer((req, res) => {
+    if (req.method === 'GET' && req.url === '/__drawio_health__')
+    {
+      res.writeHead(200, {'content-type':'application/json', 'cache-control':'no-store'});
+      res.end(JSON.stringify(editorHealth));
+      return;
+    }
     if ((req.method === 'GET' || req.method === 'HEAD') && new URL(req.url, 'http://localhost').pathname === '/__drawio_snapshot__.html') {
       res.writeHead(200, {'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'});
       if (req.method === 'GET') res.end(OFFICIAL_RENDER_PAGE); else res.end();
       return;
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405).end(); return; }
-    let name;
-    try { name = decodeURIComponent(new URL(req.url, 'http://localhost').pathname); }
-    catch { res.writeHead(400).end(); return; }
-    const file = path.resolve(root, '.' + (name === '/' ? '/index.html' : name));
-    if (file !== root && !file.startsWith(root + path.sep)) { res.writeHead(403).end(); return; }
-    let resolved;
-    try { resolved = fs.realpathSync(file); }
-    catch { res.writeHead(404).end(); return; }
-    if (!resolved.startsWith(root + path.sep)) { res.writeHead(403).end(); return; }
-    const stat = fs.statSync(resolved);
-    if (!stat.isFile()) { res.writeHead(404).end(); return; }
-    res.writeHead(200, {'content-type':types[path.extname(resolved).toLowerCase()] || 'application/octet-stream', 'cache-control':'no-store', 'x-content-type-options':'nosniff', 'access-control-allow-origin':'*'});
+    let asset;
+    try { asset = editorAsset(root, new URL(req.url, 'http://localhost').pathname); }
+    catch (error) { res.writeHead(error.code === 'ENOENT' ? 404 : 400).end(); return; }
+    if (!asset) { res.writeHead(403).end(); return; }
+    res.writeHead(200, {'content-type':asset.type, 'cache-control':'no-store', 'x-content-type-options':'nosniff', 'access-control-allow-origin':'*'});
     if (req.method === 'HEAD') { res.end(); return; }
-    fs.createReadStream(resolved).pipe(res);
+    fs.createReadStream(asset.file).pipe(res);
   });
   // Snapshot-only hosts use an ephemeral loopback port. Explicit fixed ports
   // (legacy configuration) must not take down an entire MCP connection when

@@ -12,33 +12,32 @@ test('separate stdio processes can use the same semantic name without overwritin
   const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'drawio-multi-test-'));
   try {
     const a=new DiagramStore({baseDir:tmp}), b=new DiagramStore({baseDir:tmp});
-    assert.equal(a.create('dit-architecture',XML_A),'dit-architecture');
-    assert.equal(b.create('dit-architecture',XML_B),'dit-architecture');
+    assert.match(a.create('dit-architecture',XML_A),/^dit-architecture-[a-z0-9]{4}$/);
+    assert.match(b.create('dit-architecture',XML_B),/^dit-architecture-[a-z0-9]{4}$/);
     assert.notEqual(a.list()[0].path,b.list()[0].path);
     assert.equal(a.get(),XML_A);
     assert.equal(b.get(),XML_B);
   } finally {fs.rmSync(tmp,{force:true,recursive:true});}
 });
 
-test('same process generates deterministic collision-free names without changing originals',()=>{
+test('same process generates collision-free names without changing originals',()=>{
   const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'drawio-names-test-'));
   try {
     const store=new DiagramStore({baseDir:tmp});
-    assert.equal(store.create('dit-architecture',XML_A),'dit-architecture');
-    assert.equal(store.create('dit-architecture',XML_B),'dit-architecture-2');
-    assert.equal(store.create('dit-architecture'),'dit-architecture-3');
-    assert.deepEqual(store.list().map(x=>x.name),['dit-architecture','dit-architecture-2','dit-architecture-3']);
-    assert.equal(store.get('dit-architecture'),XML_A);
-    assert.equal(store.get('dit-architecture-2'),XML_B);
+    const names = [XML_A, XML_B, null].map(function(xml) { return store.create('dit-architecture', xml); });
+    for (const name of names) assert.match(name, /^dit-architecture-[a-z0-9]{4}$/);
+    assert.deepEqual(store.list().map(x=>x.name),names);
+    assert.equal(store.get(names[0]),XML_A);
+    assert.equal(store.get(names[1]),XML_B);
     assert.throws(()=>store.get(),/Multiple diagrams/);
-    assert.throws(()=>store.get('dit-architecture-3'),/still rendering/);
+    assert.throws(()=>store.get(names[2]),/still rendering/);
     assert.ok(store.list().every(x=>!('revision' in x)));
     // One overwriteable current file per name; no historical revisions.
-    store.save('dit-architecture',XML_B);
-    assert.equal(store.get('dit-architecture'),XML_B);
+    store.save(names[0],XML_B);
+    assert.equal(store.get(names[0]),XML_B);
     assert.equal(store.list().length,3);
-    store.save('dit-architecture-3',XML_B);
-    assert.equal(store.get('dit-architecture-3'),XML_B);
+    store.save(names[2],XML_B);
+    assert.equal(store.get(names[2]),XML_B);
     assert.ok(!('revision' in store.list()[2]));
     assert.throws(()=>store.save('unknown',XML_A),/Unknown diagram/);
     for(const invalid of ['../escape','UPPERCASE','a space','-bad','é', 'x'.repeat(65)])
@@ -51,10 +50,11 @@ test('long semantic names still reserve room for collision suffixes',()=>{
   try {
     const store=new DiagramStore({baseDir:tmp});
     const name='a'+'b'.repeat(63);
-    assert.equal(store.create(name),name);
+    const first = store.create(name);
     const next=store.create(name);
     assert.equal(next.length,64);
-    assert.ok(next.endsWith('-2'));
+    assert.match(next, /^ab{58}-[a-z0-9]{4}$/);
+    assert.notEqual(first, next);
   } finally {fs.rmSync(tmp,{force:true,recursive:true});}
 });
 

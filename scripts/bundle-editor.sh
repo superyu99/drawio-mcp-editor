@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# One-time vendor step on a network-connected build machine.
-# The runtime package subsequently needs NO editor download.
+# Install official assets locally once. Never add them to a release.
 EDITOR_REPO='https://github.com/jgraph/drawio.git'
 EDITOR_COMMIT='9034053fba80a435e27d68d374bc564b83917ae9'  # draw.io 32.4.1, 2026-10-08
-RELEASE_VERSION='0.1.10'
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+RELEASE_VERSION=$(node -p 'require(process.argv[1]).version' "$ROOT_DIR/mcp-app-server/package.json")
 TARGET_DIR="$ROOT_DIR/mcp-app-server/vendor/drawio-webapp"
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
@@ -28,4 +27,4 @@ git -C "$WORK_DIR/repo" show HEAD:LICENSE > "$TARGET_DIR/UPSTREAM-LICENSE.txt"
 git -C "$WORK_DIR/repo" show HEAD:VERSION > "$TARGET_DIR/UPSTREAM-VERSION.txt"
 printf '%s\n' "Repository: $EDITOR_REPO" "Commit: $EDITOR_COMMIT" "Build version: $RELEASE_VERSION" > "$TARGET_DIR/UPSTREAM-REVISION.txt"
 
-python3 "$ROOT_DIR/scripts/make-release.py"
+printf 'Installed official Editor: %s\n' "$TARGET_DIR"

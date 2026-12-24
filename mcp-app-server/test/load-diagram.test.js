@@ -14,7 +14,7 @@ test('load creates a temporary working document; preserves full multi-page and m
   const source=path.join(d,'Transformer Architecture.drawio');fs.writeFileSync(source,multiPage);
   const s=new DiagramStore({baseDir:d});
   const {name,sourcePath}=s.importFromFile(source);
-  assert.equal(name,'transformer-architecture');
+  assert.match(name,/^transformer-architecture-[a-z0-9]{4}$/);
   assert.equal(sourcePath,source);
   assert.equal(s.get(name),multiPage);
   assert.equal(fs.readFileSync(source,'utf8'),multiPage);
@@ -26,10 +26,11 @@ test('load creates a temporary working document; preserves full multi-page and m
 test('load collision allocates name and keeps both canvases',()=>inTemp(d=>{
   const source=path.join(d,'attention-block.drawio');fs.writeFileSync(source,simple);
   const s=new DiagramStore({baseDir:d});
-  assert.equal(s.create('attention-block',simple),'attention-block');
-  assert.equal(s.importFromFile(source).name,'attention-block-2');
-  assert.equal(s.importFromFile(source).name,'attention-block-3');
+  const names = [s.create('attention-block',simple),s.importFromFile(source).name,s.importFromFile(source).name];
+  for (const name of names) assert.match(name,/^attention-block-[a-z0-9]{4}$/);
+  assert.equal(new Set(names).size,3);
   assert.equal(s.list().length,3);
+  assert.match(s.importFromFile(s.resolve(names[0]).path).name,/^attention-block-[a-z0-9]{4}-[a-z0-9]{4}$/);
 }));
 
 test('explicit .drawio export writes loaded original atomically, but not on human edit',()=>inTemp(d=>{

@@ -1,24 +1,23 @@
-# Bundled draw.io Editor
+# Local draw.io Editor assets
 
 The local stdio MCP serves the **official complete draw.io Web Editor** from
-`mcp-app-server/vendor/drawio-webapp/` on a loopback port (ephemeral for MCP snapshots; a separate local asset host can use a fixed port). The
+`mcp-app-server/vendor/drawio-webapp/` on a shared fixed loopback port (default 41391). The
 Editor static webapp is distinct from `viewer-static.min.js` and is not supplied
 by the VS Code extension alone.
 
-To create a portable package on a network-connected build machine:
+Neither the repository nor releases include the Editor. To install it once from the repository root with Git, Node.js and Bash:
 
 ```bash
 bash scripts/bundle-editor.sh
 ```
 
 The script checks out the pinned upstream `jgraph/drawio` revision, includes its
-license/version information, and creates `drawio-mcp-editor-snapshot-0.1.10.zip`
-next to the repository folder. Verify that the output contains
+license/version information, and installs the webapp locally only. Verify that the installation contains
 `mcp-app-server/vendor/drawio-webapp/index.html` and `js/app.min.js`.
 
 npm dependencies must still be installed (`npm ci --omit=dev`) or provided by an
 authorized offline mirror. No `DRAWIO_EDITOR_DIR` environment setting or
-`hediet.vscode-drawio` extension is required when the webapp is bundled.
+`hediet.vscode-drawio` extension is required when installed at the default path.
 
 Bundling assets fixes *missing Editor files*, not the separate question of
 whether a specific Cursor MCP Apps sandbox allows loading the nested localhost
@@ -40,13 +39,22 @@ any bundle is missing. The icon search network service is disabled and CDN ETag
 checks are skipped. `get_snapshot` uses the remote/local Editor and headless
 Chrome on the **same machine**, without any outside network access.
 
-For Remote SSH (v0.1.10), use **client-local** official Editor assets for
+Local stdio checks `http://127.0.0.1:41391/__drawio_health__` and reuses a
+compatible Editor or launches one detached copy on connection refusal. Set
+`DRAWIO_LOCAL_EDITOR_PORT` to change the port. A conflicting or unresponsive
+service disables Edit without choosing a random port. The static host survives
+MCP exit; stop it separately before replacing its assets. For foreground use,
+run `node mcp-app-server/src/serve-local-editor.js` before starting MCP.
+
+For Remote SSH and Dev Containers, use **client-local** official Editor assets for
 Viewer/MathJax/Edit. Start one client-local resource host with
 `node mcp-app-server/src/serve-local-editor.js` (default 127.0.0.1:41391),
 configure the **remote MCP process** with
 `DRAWIO_VIEWER_EDITOR_URL=http://127.0.0.1:41391` and **unset** the old
-`DRAWIO_EDITOR_PORT=41391`. The remote MCP snapshot host uses an ephemeral port,
-so multiple Cursor processes can coexist. No SSH port forwarding and no Internet.
+`DRAWIO_EDITOR_PORT=41391`. Explicit client URLs skip local checks and startup
+in stdio. Do not forward the client port. Remote stdio snapshots serve bundled
+assets through Chrome DevTools interception on demand, without a separate
+Editor HTTP listener. Chrome still uses a temporary loopback debugging port.
 
 Keep the local resource host running and ensure its `vendor/drawio-webapp`
 assets are present. The local resource host serves only official assets; it

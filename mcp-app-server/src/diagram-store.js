@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomInt, randomUUID } from 'node:crypto';
 import { diffDiagramXml } from './diagram-changes.js';
 
 const NAME_PATTERN=/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
@@ -49,11 +49,14 @@ export class DiagramStore {
 
   create(name,xml=null) {
     if (!validDiagramName(name)) throw new Error('Diagram name must be lowercase English kebab-case (max 64 characters)');
-    let chosen=name;
-    for (let i=2;this.diagrams.has(chosen);i++) {
-      const suffix=`-${i}`;
-      chosen=name.slice(0,64-suffix.length).replace(/-+$/,'')+suffix;
+    const base = name.slice(0, 59).replace(/-+$/, '');
+    let chosen;
+    do
+    {
+      const suffix = randomInt(36 ** 4).toString(36).padStart(4, '0');
+      chosen = `${base}-${suffix}`;
     }
+    while (this.diagrams.has(chosen));
     this.diagrams.set(chosen,{name:chosen,path:null,hash:null});
     if (xml!==null) this.save(chosen,xml);
     return chosen;

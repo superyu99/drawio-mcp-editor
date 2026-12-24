@@ -41,6 +41,30 @@ before(async function()
   await client.connect(clientTransport);
 });
 
+test('XML, Mermaid and Load report the assigned canvas name to the agent', async function()
+{
+  const xml = '<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel>';
+  async function open(tool, args)
+  {
+    const result = await client.callTool({name:tool, arguments:args});
+    assert.ok(!result.isError, result.content[0].text);
+    const payload = JSON.parse(result.content[0].text);
+    assert.ok(payload.agentReminder.includes(`name="${payload.name}"`));
+    return payload.name;
+  }
+  const first = await open('create_diagram', {name:'probe', xml});
+  const second = await open('create_diagram', {name:'probe', mermaid:'flowchart LR\nA --> B'});
+  assert.match(first, /^probe-[a-z0-9]{4}$/);
+  assert.match(second, /^probe-[a-z0-9]{4}$/);
+  assert.notEqual(first, second);
+  const list = await client.callTool({name:'list_diagrams', arguments:{}});
+  const file = JSON.parse(list.content[0].text).diagrams.find(function(item) { return item.name === first; }).path;
+  const loaded = await open('load_diagram', {path:file});
+  assert.ok(loaded.startsWith(first + '-'));
+  const read = await client.callTool({name:'get_current_diagram', arguments:{name:loaded}});
+  assert.equal(read.content[0].text, xml);
+});
+
 after(async function()
 {
   await client.close();

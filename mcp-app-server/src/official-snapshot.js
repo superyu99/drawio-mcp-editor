@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawn,spawnSync} from 'node:child_process';
 import {savePngDataUrl} from './png-file.js';
+import {editorAsset, OFFICIAL_RENDER_PAGE} from './editor-host.js';
 
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -90,6 +91,7 @@ class CdpConnection {
     socket.addEventListener('message',(event)=>{
       let packet;
       try { packet=JSON.parse(event.data); } catch { return; }
+      if (packet.method === 'Fetch.requestPaused') this.onRequest?.(packet.params);
       if (typeof packet.id!=='number') return;
       const call=this.pending.get(packet.id);
       if (!call) return;
@@ -178,13 +180,49 @@ async function waitForStatus(cdp,accepted,deadline,phase) {
     `Official Editor did not reach ${accepted.join('/')} within the configured time`,{stage:phase,debug});
 }
 
+const renderOrigin = 'https://drawio.invalid';
+
+// Supply the snapshot page and its same-origin iframe from disk, without a server.
+export async function serveSnapshotRequest(cdp, root, {requestId, request})
+{
+  const url = new URL(request.url);
+  if (url.origin !== renderOrigin || request.method !== 'GET')
+  {
+    return cdp.send('Fetch.failRequest', {requestId, errorReason:'BlockedByClient'});
+  }
+  let type = 'text/html; charset=utf-8';
+  let bytes;
+  try
+  {
+    if (url.pathname === '/__drawio_snapshot__.html') bytes = Buffer.from(OFFICIAL_RENDER_PAGE);
+    else
+    {
+      const asset = editorAsset(root, url.pathname);
+      if (!asset) throw new Error('Not an Editor asset');
+      type = asset.type;
+      bytes = await fs.promises.readFile(asset.file);
+    }
+  }
+  catch
+  {
+    return cdp.send('Fetch.fulfillRequest', {requestId, responseCode:404, body:''});
+  }
+  return cdp.send('Fetch.fulfillRequest',
+  {
+    requestId, responseCode:200, body:bytes.toString('base64'),
+    responseHeaders:[{name:'Content-Type', value:type}]
+  });
+}
+
+let rendering = false;
 /** Export PNG through the *official* embedded Editor's action:'export' protocol. */
 export async function renderWithOfficialEditor(xml,{editorUrl,browserPath,timeoutMs=60000,
-  tempDir=os.tmpdir(),logger=console.error}={}) {
+  editorDirectory,tempDir=os.tmpdir(),logger=console.error}={}) {
   if (typeof xml!=='string'||!/^\s*(?:<\?xml\s[^>]*>\s*)?<(?:mxfile|mxGraphModel)\b/.test(xml.replace(/^\uFEFF/,'')))
     throw new OfficialSnapshotError('INVALID_DIAGRAM_XML','Expected a .drawio <mxfile> or <mxGraphModel> document.',{stage:'reading_xml'});
-  if (!editorUrl) throw new OfficialSnapshotError('EDITOR_ASSETS_MISSING',
+  if (!editorUrl && !editorDirectory) throw new OfficialSnapshotError('EDITOR_ASSETS_MISSING',
     'Bundled official draw.io Editor is unavailable; no screenshot can be rendered.',{stage:'finding_editor'});
+  if (rendering) throw new OfficialSnapshotError('RENDER_BUSY','A snapshot is already running; retry after it finishes.');
   const browser=browserPath||findBrowserExecutable();
   const profile=fs.mkdtempSync(path.join(os.tmpdir(),'drawio-render-profile-'));
   const deadline=Date.now()+timeoutMs;
@@ -199,6 +237,7 @@ export async function renderWithOfficialEditor(xml,{editorUrl,browserPath,timeou
   if ((typeof process.getuid==='function'&&process.getuid()===0)||process.env.DRAWIO_RENDER_NO_SANDBOX==='1')
     args.unshift('--no-sandbox');
   let child,cdp,stderr='';
+  rendering = true;
   try {
     child=spawn(browser,args,{stdio:['ignore','ignore','pipe'],windowsHide:true});
     child.stderr?.on('data',chunk=>{stderr=(stderr+chunk.toString()).slice(-3000);});
@@ -214,6 +253,16 @@ export async function renderWithOfficialEditor(xml,{editorUrl,browserPath,timeou
     cdp=await openCdp(target.webSocketDebuggerUrl,Math.min(deadline,Date.now()+5000));
     await cdp.send('Page.enable');
     await cdp.send('Runtime.enable');
+    if (!editorUrl)
+    {
+      const root = fs.realpathSync(editorDirectory);
+      editorUrl = renderOrigin;
+      cdp.onRequest = function(params)
+      {
+        serveSnapshotRequest(cdp, root, params).catch(function() { cdp.close(); });
+      };
+      await cdp.send('Fetch.enable', {patterns:[{urlPattern:'*'}]});
+    }
     const nav=await cdp.send('Page.navigate',{url:editorUrl+'/__drawio_snapshot__.html'});
     if(nav.errorText) throw new OfficialSnapshotError('BROWSER_NAVIGATION_FAILED',nav.errorText,{stage:'loading_renderer',browserStderr:stderr.slice(-1000)});
     await waitForStatus(cdp,['ready'],deadline,'initializing_editor');
@@ -241,6 +290,7 @@ export async function renderWithOfficialEditor(xml,{editorUrl,browserPath,timeou
     throw new OfficialSnapshotError('OFFICIAL_EXPORT_FAILED',e.message||String(e),
       {stage:'browser_or_editor',browserStderr:stderr.slice(-1000)});
   } finally {
+    rendering = false;
     cdp?.close();
     if (child && child.exitCode===null) child.kill();
     // The isolated profile is purely temporary. Chrome may take a moment to release files.

@@ -6712,6 +6712,7 @@ function showEditError(message) {
   editErrorMsg.classList.toggle('shown', !!message);
 }
 var editorReady = false;
+var editorLoadTimer = null;
 var originalEditXml = null;
 var editWaiter = null;
 var lastSeenDiagramHash = null;
@@ -6732,6 +6733,7 @@ window.addEventListener('message', function(e) {
   try { msg = typeof e.data === 'string' ? JSON.parse(e.data) : e.data; }
   catch { return; }
   if (msg.event === 'init') {
+    clearTimeout(editorLoadTimer);
     editorReady = true;
     editorPost({action:'load',xml:originalEditXml,autosave:0,title:(diagramName||'diagram')+'.drawio',noSaveBtn:1,noExitBtn:1});
     editStatus('Finish editing');
@@ -6757,6 +6759,7 @@ function viewerModelFromEditorXml(xml) {
   return decodeURIComponent(pako.inflateRaw(bytes,{to:'string'}));
 }
 function closeEditor() {
+  clearTimeout(editorLoadTimer);
   showEditError('');
   editState = 'view'; editorReady = false; editorFrame.removeAttribute('src');
   document.body.classList.remove('editing-mode'); editStatus('Edit');
@@ -6806,7 +6809,7 @@ async function finishEdit() {
 editBtn.addEventListener('click', async function() {
   if (editState === 'edit') { finishEdit(); return; }
   if (editState !== 'view') return;
-  if (!editorBaseUrl) { alert('Bundled Editor unavailable. Run scripts/bundle-editor.sh once to package the official draw.io Editor.'); return; }
+  if (!editorBaseUrl) { showExportStatus('error','Local Editor unavailable. Check Editor assets and port in the MCP log.'); return; }
   if (!currentXml) return;
   // The local saved document is the authority, even if this old chat UI
   // was remounted with the original create_diagram tool result.
@@ -6835,7 +6838,12 @@ editBtn.addEventListener('click', async function() {
   editorReady = false; editState = 'edit'; editStatus('Loading editor…');
   document.body.classList.add('editing-mode');
   if (app.requestDisplayMode) app.requestDisplayMode({mode:'fullscreen'}).catch(function() {});
-  setTimeout(function() { if (editState === 'edit' && !editorReady) editStatus('Editor blocked · Close'); }, 10000);
+  editorLoadTimer = setTimeout(function()
+  {
+    if (editState !== 'edit' || editorReady) return;
+    closeEditor();
+    showExportStatus('error', 'Editor did not respond at ' + editorBaseUrl + '. Check the Editor service on the IDE computer.');
+  }, 10000);
   editorFrame.src = editorBaseUrl + '/?embed=1&proto=json&spin=1&libraries=1&noSaveBtn=1&noExitBtn=1&suppressNewWindows=1';
 });
 
@@ -7745,6 +7753,11 @@ const officialTimeout = (() => {
 })();
 const diagrams = new DiagramStore();
 
+function diagramReminder(name)
+{
+  return `画布的唯一名称为 ${name}。后续读取、编辑、截图和导出请始终使用 name="${name}"，不要省略或重新生成后缀。`;
+}
+
 export function createServer(html, options = {})
 {
   const { domain, xmlReference = "", mermaidReference = "", shapeIndex = null,
@@ -7753,7 +7766,7 @@ export function createServer(html, options = {})
   async function captureNamedDiagram(record) {
     const hash=record.hash;
     const xml=diagrams.get(record.name);
-    const file=await renderWithOfficialEditor(xml,{editorUrl,timeoutMs:officialTimeout});
+    const file=await renderWithOfficialEditor(xml,{editorUrl,timeoutMs:officialTimeout,editorDirectory:options.editorDirectory});
     if (diagrams.resolve(record.name).hash!==hash) {
       fs.rmSync(file,{force:true});
       throw new OfficialSnapshotError('DIAGRAM_CHANGED_DURING_CAPTURE',
@@ -7802,7 +7815,7 @@ export function createServer(html, options = {})
         "Discussion, critique or suggestions alone: answer without changing anything. Explicit revision: " +
         "get_current_diagram(name) -> update_diagram({name,xml}); never recreate a named canvas. " +
         "If target ambiguous, use list_diagrams and ask rather than creating.\n\n" +
-        "Creates a named interactive canvas; required name is English kebab-case, collisions are separate canvases. " +
+        "Creates a canvas. Use the full returned name including its random suffix for all later calls. " +
         "Supply exactly one of xml or mermaid. Mermaid suits simple standard flows; XML suits precision, formulas, grouping and custom routing. " +
         "For unfamiliar syntax consult get_drawio_reference({format}) ON DEMAND, not on every edit; search_shapes only for specialized icons.\n\n" +
         "Human-Agent loop: Agent draws/revises, takes get_snapshot(name), actually opens PNG for visual QA and repairs; human reviews, comments or manually edits via Edit → Finish editing; Agent reads get_diagram_changes and current XML before continuing. " +
@@ -7812,7 +7825,7 @@ export function createServer(html, options = {})
       inputSchema:
       {
         name: z.string().regex(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/).max(64)
-          .describe('Required unique semantic English ID in kebab-case, such as dit-architecture or scene-query-flow. A collision gets a -2, -3 suffix; use the returned name for subsequent tool calls.'),
+          .describe('English kebab-case base name. A random four-character suffix is always appended; use the full returned name.'),
         xml: z
           .string()
           .optional()
@@ -7894,7 +7907,7 @@ export function createServer(html, options = {})
       if (hasMermaid)
       {
         var assignedName = diagrams.create(name);
-        var mermaidPayload = { name: assignedName, mermaid: mermaid };
+        var mermaidPayload = { name: assignedName, agentReminder: diagramReminder(assignedName), mermaid: mermaid };
         if (postLayout) mermaidPayload.postLayout = postLayout;
         mermaidPayload._buildId = buildId;
 
@@ -7950,7 +7963,7 @@ export function createServer(html, options = {})
       normalizedXml = normalizeDiagram(normalizedXml).xml;
 
       var assignedName = diagrams.create(name,normalizedXml);
-      var xmlPayload = { name: assignedName, xml: offline ? normalizedXml : absolutizeImageUrls(normalizedXml) };
+      var xmlPayload = { name: assignedName, agentReminder: diagramReminder(assignedName), xml: offline ? normalizedXml : absolutizeImageUrls(normalizedXml) };
       if (postLayout) xmlPayload.postLayout = postLayout;
       // direction + routing are XML-only; Mermaid derives direction from the
       // flowchart code and its layout already routes, so routing is omitted there.
@@ -8091,14 +8104,14 @@ export function createServer(html, options = {})
 
   registerAppTool(server, "load_diagram", {
     title: "Load local draw.io file",
-    description: "Resume collaboration from an existing local .drawio file by its absolute path. Loads all pages and math settings unchanged into a NEW temporary named session canvas and opens the interactive Viewer. The original file is NOT modified by loading or by Edit/Finish editing; Save .drawio or export_diagram(format:'drawio') explicitly writes changes back to that file, refusing to overwrite external changes. Name is derived from the filename with -2/-3 on collision. Returns compact metadata; call get_current_diagram(name) when XML is needed.",
+    description: "Resume collaboration from an existing local .drawio file by its absolute path. Loads all pages and math settings unchanged into a NEW temporary named session canvas and opens the interactive Viewer. The original file is NOT modified by loading or by Edit/Finish editing; Save .drawio or export_diagram(format:'drawio') explicitly writes changes back to that file, refusing to overwrite external changes. Use the full returned name including its random four-character suffix for all later calls. Returns compact metadata; call get_current_diagram(name) when XML is needed.",
     inputSchema: {path:z.string().min(1).describe('Absolute path to an existing local .drawio file, for example /home/user/drawio-exports/transformer-architecture.drawio')},
     annotations: {readOnlyHint:false,openWorldHint:false},
     _meta: {ui:{resourceUri},"openai/toolInvocation/invoking":"Loading diagram...","openai/toolInvocation/invoked":"Diagram loaded."},
   }, async ({path: filePath}) => {
     try {
       const {name,sourcePath}=diagrams.importFromFile(filePath);
-      return {content:[{type:'text',text:JSON.stringify({name,sourcePath,loaded:true,_buildId:buildId})}]};
+      return {content:[{type:'text',text:JSON.stringify({name,sourcePath,loaded:true,agentReminder:diagramReminder(name),_buildId:buildId})}]};
     } catch(e) {return {isError:true,content:[{type:'text',text:`Cannot load diagram: ${e.message}`}]};}
   });
 
@@ -8201,7 +8214,7 @@ export function createServer(html, options = {})
 
   registerAppTool(server, "get_current_diagram", {
     title: "Get current named diagram",
-    description: "Read the latest XML by semantic name, such as dit-architecture. If several exist, name is required (use list_diagrams).",
+    description: "Read the latest XML using the full returned name, including its suffix. If several exist, name is required (use list_diagrams).",
     inputSchema: {name:z.string().optional()},
     annotations: {readOnlyHint:true,openWorldHint:false},
     _meta: {ui:{visibility:["model","app"]}},
