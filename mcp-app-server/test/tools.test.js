@@ -89,6 +89,8 @@ test("create_diagram points at get_drawio_reference", async function()
   const { tools } = await client.listTools();
   const byName = Object.fromEntries(tools.map(function(tool) { return [tool.name, tool]; }));
   const reference = byName.get_drawio_reference;
+  assert.ok(byName.create_diagram.description.includes(
+    "If you have already saved the diagram as a .drawio file, open it with load_diagram({path}) instead."));
 
   assert.deepEqual(reference.inputSchema.properties.format.enum, ["xml", "mermaid"]);
   assert.deepEqual(reference.annotations,

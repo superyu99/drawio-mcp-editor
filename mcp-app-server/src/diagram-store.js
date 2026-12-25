@@ -39,6 +39,34 @@ export function diagramNameFromPath(sourcePath) {
   return validDiagramName(result) ? result : 'imported-diagram';
 }
 
+const eventByteLimit = 8192;
+
+function encodeEvent(event)
+{
+  const full = JSON.stringify(event);
+  if (Buffer.byteLength(full) <= eventByteLimit) return full;
+
+  const changes = {added:[], removed:[], modified:[]};
+  const omitted = {};
+  const priority = ['modified', 'added', 'removed'];
+  for (const key of priority) omitted[key] = event.changes[key].length;
+  const summary = {...event, changes, truncated:true, omitted};
+  // Reserve metadata and the largest possible omission counts before adding entries.
+  let remaining = eventByteLimit - Buffer.byteLength(JSON.stringify(summary));
+  for (const key of priority)
+  {
+    for (const item of event.changes[key])
+    {
+      const cost = Buffer.byteLength(JSON.stringify(item)) + (changes[key].length ? 1 : 0);
+      if (cost > remaining) continue;
+      changes[key].push(item);
+      omitted[key]--;
+      remaining -= cost;
+    }
+  }
+  return JSON.stringify(summary);
+}
+
 // Each diagram has ONE current XML file; human edit summaries are append-only events,
 // not historical copies of the XML.
 export class DiagramStore {
@@ -91,7 +119,7 @@ export class DiagramStore {
       catch(e) {changes={added:[],removed:[],modified:[]};warning=`Structural diff unavailable: ${e.message}`;}
       const event={id:randomUUID(),at:new Date().toISOString(),name,changes};
       if (warning) event.warning=warning;
-      fs.appendFileSync(path.join(this.directory,`${name}.changes.jsonl`),JSON.stringify(event)+'\n',{encoding:'utf8',mode:0o600});
+      fs.appendFileSync(path.join(this.directory,`${name}.changes.jsonl`),encodeEvent(event)+'\n',{encoding:'utf8',mode:0o600});
     }
     return file;
   }

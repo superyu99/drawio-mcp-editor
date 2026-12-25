@@ -35,7 +35,7 @@ export const MERMAID_DEFAULTS_VERSION = "12";
 
 /**
  * Build the self-contained HTML string that renders diagrams.
- * The MCP Apps App class and pako deflate are inlined. The draw.io viewer,
+ * The MCP Apps App class and pako are inlined. The draw.io viewer,
  * drawio-elk, drawio-mermaid, and libavoid (pure-JS router bundle + routing
  * core from js/libavoid-js/) load from the viewer.diagrams.net CDN
  * by default — cached cross-session and kept in version-sync with each
@@ -44,7 +44,7 @@ export const MERMAID_DEFAULTS_VERSION = "12";
  * index.js).
  *
  * @param {string} appWithDepsJs - The processed MCP Apps SDK bundle (exports stripped, App alias added).
- * @param {string} pakoDeflateJs - The pako deflate browser bundle.
+ * @param {string} pakoJs - The pako browser bundle with deflateRaw and inflateRaw.
  * @param {string} [mermaidJs] - If provided, inlines this drawio-mermaid bundle instead of loading it from CDN. Exposes `mxMermaidToDrawio.parseText(text, config)`; reads `globalThis.ELK` on init (loaded before it either way).
  * @param {object} [options] - Optional configuration.
  * @param {string} [options.viewerJs] - If provided, inlines this JS instead of loading viewer-static.min.js from CDN.
@@ -54,7 +54,7 @@ export const MERMAID_DEFAULTS_VERSION = "12";
  * @param {string} [options.buildId] - Build identifier (git SHA + timestamp). Exposed as window.__DRAWIO_BUILD in the iframe.
  * @returns {string} Self-contained HTML string.
  */
-export function buildHtml(appWithDepsJs, pakoDeflateJs, mermaidJs, options)
+export function buildHtml(appWithDepsJs, pakoJs, mermaidJs, options)
 {
   var viewerJs = (options && options.viewerJs) || null;
   var editorUrl = (options && options.editorUrl) || null;
@@ -513,8 +513,8 @@ export function buildHtml(appWithDepsJs, pakoDeflateJs, mermaidJs, options)
       : '<script src="https://viewer.diagrams.net/js/viewer-static.min.js"><\/script>'
     }
 
-    <!-- pako deflate (inlined, for the "Open in draw.io" link) -->
-    <script>${pakoDeflateJs}</script>
+    <!-- pako for compressed pages and the "Open in draw.io" link -->
+    <script>${pakoJs}</script>
 
     <!-- drawio-elk. Defines var ELK + ElkLayout/ElkAdapter/ElkApplier (engine + mxGraph bridge), consumed by drawio-mermaid and the postLayout pass. Must come before drawio-mermaid. -->
     ${elkJs
@@ -7830,6 +7830,7 @@ export function createServer(html, options = {})
       // test/tools.test.js caps every description at 2048 characters.
       description:
         "**NEW canvas only:** call create_diagram ONLY on an explicit user request for a new/independent diagram. " +
+        "If you have already saved the diagram as a .drawio file, open it with load_diagram({path}) instead. " +
         "Discussion, critique or suggestions alone: answer without changing anything. Explicit revision: " +
         "get_current_diagram(name) -> update_diagram({name,xml}); never recreate a named canvas. " +
         "If target ambiguous, use list_diagrams and ask rather than creating.\n\n" +

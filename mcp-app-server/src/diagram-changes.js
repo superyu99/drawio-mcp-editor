@@ -69,7 +69,7 @@ function cells(xml) {
             id, page:page.name, kind:a.edge === '1' ? 'edge' : 'node',
             label: a.value ?? parent?.attrs.label ?? parent?.attrs.value ?? '',
             style:a.style ?? '', parent:a.parent ?? '', source:a.source ?? '', target:a.target ?? '',
-            geometry:{}, extra:{}
+            geometry:{}, extra:{}, points:[]
           };
           result.set(`${page.name}:${id}`, entry);
           t.cell = entry;
@@ -77,13 +77,28 @@ function cells(xml) {
       } else if (t.name === 'mxGeometry') {
         const target = [...stack].reverse().find(x => x.cell)?.cell;
         if (target) {
-          const {x='',y='',width='',height='',...other} = t.attrs;
+          const {x='0',y='0',width='0',height='0',relative='0',...other} = t.attrs;
           target.geometry = {x,y,width,height};
-          target.extra.geometry = other;
+          target.extra.geometry = {relative, ...other};
         }
       } else if (t.name === 'mxPoint' || t.name === 'mxRectangle') {
         const target = [...stack].reverse().find(x => x.cell)?.cell;
-        if (target) (target.extra[t.name] ||= []).push(t.attrs);
+        if (target && t.name === 'mxRectangle')
+        {
+          (target.extra.mxRectangle ||= []).push({x:'0', y:'0', width:'0', height:'0', ...t.attrs});
+        }
+        else if (target)
+        {
+          const point = {x:'0', y:'0', ...t.attrs};
+          if (['sourcePoint', 'targetPoint', 'offset'].includes(point.as))
+          {
+            target.extra[point.as] = point;
+          }
+          else
+          {
+            target.points.push(point);
+          }
+        }
       }
       if (!t.selfClosing) stack.push(t);
     }
@@ -97,11 +112,51 @@ function describe(cell) { return {id:cell.id, page:cell.page, kind:cell.kind, la
 const geometryKeys = new Set(['x', 'y', 'width', 'height']);
 function geometryValue(key, value)
 {
+  // JSON.stringify invokes the replacer recursively. Array order is significant.
+  if (value && typeof value === 'object' && !Array.isArray(value))
+  {
+    const sorted = Object.create(null);
+    for (const field of Object.keys(value).sort()) sorted[field] = value[field];
+    return sorted;
+  }
   if (!geometryKeys.has(key) || typeof value !== 'string' || value.length > 128) return value;
   const text = value.trim();
   if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(text)) return value;
   const number = Number(text);
   return Number.isFinite(number) ? Number(number.toFixed(2)) : value;
+}
+
+function pointDiff(before, after)
+{
+  const beforeCount = before.length, afterCount = after.length;
+  function same(a, b)
+  {
+    return JSON.stringify(a, geometryValue) === JSON.stringify(b, geometryValue);
+  }
+
+  let start = 0, leftEnd = beforeCount, rightEnd = afterCount;
+  while (start < leftEnd && start < rightEnd && same(before[start], after[start]))
+  {
+    start++;
+  }
+  if (start === leftEnd && start === rightEnd) return null;
+  while (leftEnd > start && rightEnd > start && same(before[leftEnd - 1], after[rightEnd - 1]))
+  {
+    leftEnd--;
+    rightEnd--;
+  }
+
+  const edits = [];
+  let omitted = 0;
+  for (let index = start; index < Math.max(leftEnd, rightEnd); index++)
+  {
+    const from = index < leftEnd ? before[index] : null;
+    const to = index < rightEnd ? after[index] : null;
+    if (from && to && same(from, to)) continue;
+    if (edits.length < 8) edits.push({index, from, to});
+    else omitted++;
+  }
+  return {beforeCount, afterCount, edits, omitted};
 }
 
 function changed(old, current) {
@@ -110,6 +165,8 @@ function changed(old, current) {
   for (const k of ['geometry','extra']) {
     if (JSON.stringify(old[k], geometryValue) !== JSON.stringify(current[k], geometryValue)) fieldsChanged[k] = {from:old[k],to:current[k]};
   }
+  const points = pointDiff(old.points, current.points);
+  if (points) fieldsChanged.points = points;
   return fieldsChanged;
 }
 export function diffDiagramXml(before, after) {

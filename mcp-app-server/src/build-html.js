@@ -3,7 +3,7 @@
 /**
  * Build script that pre-generates the HTML string for the Cloudflare Worker.
  *
- * It reads the MCP Apps SDK browser bundle and pako deflate from node_modules,
+ * It reads the MCP Apps SDK browser bundle and pako from node_modules,
  * processes them (strip ESM exports, create App alias), and writes the final
  * HTML as an exported string to src/generated-html.js.
  *
@@ -52,10 +52,10 @@ const extAppsEntry = fileURLToPath(import.meta.resolve("@modelcontextprotocol/ex
 const appWithDepsRaw = fs.readFileSync(extAppsEntry, "utf-8");
 const appWithDepsJs = processAppBundle(appWithDepsRaw);
 
-// Read pako deflate
+// Include both compressed page loading and edit link generation.
 const pakoEntry = fileURLToPath(import.meta.resolve("pako"));
-const pakoDeflateJs = fs.readFileSync(
-  path.join(path.dirname(pakoEntry), "..", "dist", "pako_deflate.min.js"),
+const pakoJs = fs.readFileSync(
+  path.join(path.dirname(pakoEntry), "..", "dist", "pako.min.js"),
   "utf-8"
 );
 
@@ -106,7 +106,7 @@ console.log(`Favicon: ${faviconPath} (${(faviconBase64.length / 1024).toFixed(1)
 // worker can echo it in every tool response.
 const buildId = getBuildId();
 console.log(`Build ID: ${buildId}`);
-const html = buildHtml(appWithDepsJs, pakoDeflateJs, null, { buildId });
+const html = buildHtml(appWithDepsJs, pakoJs, null, { buildId });
 const outPath = path.join(__dirname, "generated-html.js");
 
 fs.writeFileSync(outPath,

@@ -72,8 +72,8 @@ const appWithDepsRaw = fs.readFileSync(extAppsEntry, "utf-8");
 const appWithDepsJs = processAppBundle(appWithDepsRaw);
 
 const pakoEntry = fileURLToPath(import.meta.resolve("pako"));
-const pakoDeflateJs = fs.readFileSync(
-  path.join(path.dirname(pakoEntry), "..", "dist", "pako_deflate.min.js"),
+const pakoJs = fs.readFileSync(
+  path.join(path.dirname(pakoEntry), "..", "dist", "pako.min.js"),
   "utf-8"
 );
 
@@ -229,7 +229,7 @@ console.error('[drawio] editor endpoints:', JSON.stringify({viewer:viewerEditorU
 // iframe exposes it via window.__DRAWIO_BUILD (visible in DevTools).
 // `let` — the daily libavoid version check rebuilds it in place (each
 // /mcp request creates its McpServer from the current value).
-let html = buildHtml(appWithDepsJs, pakoDeflateJs, mermaidJs,
+let html = buildHtml(appWithDepsJs, pakoJs, mermaidJs,
   { viewerJs, elkJs, libavoidJs, offline: offlineMode, buildId, libavoidUrls: libavoidScriptUrls, editorUrl: viewerEditorUrl });
 
 // --- Sessions ---
@@ -328,7 +328,7 @@ async function startStreamableHTTPServer()
       if (urls.join("\n") !== libavoidScriptUrls.join("\n"))
       {
         libavoidScriptUrls = urls;
-        html = buildHtml(appWithDepsJs, pakoDeflateJs, mermaidJs,
+        html = buildHtml(appWithDepsJs, pakoJs, mermaidJs,
           { viewerJs, elkJs, buildId, libavoidUrls: urls, editorUrl: viewerEditorUrl });
         console.log("libavoid CDN versions changed; HTML rebuilt");
       }
