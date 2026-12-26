@@ -60,7 +60,7 @@ node --input-type=module -e "import {findBrowserExecutable} from './src/official
 ### 4. 启动和验收
 
 1. 在 Cursor 重载 Draw.io MCP，必要时执行 `Developer: Reload Window`。查看 MCP 输出中的 `[drawio-mcp]`：`version` 应与本次安装的 `mcp-app-server/package.json` 中的 `version` 一致，`mode` 为 `stdio`，`entry` 指向本次安装目录。不要用历史卡片验收。
-2. **重启电脑后，第一次启动 stdio MCP 时**，它检查固定端口上的健康接口。连接被拒绝才尝试启动一次独立 Editor；后续窗口检测到兼容服务就复用。IDE 若延迟启动 MCP，首次调用才触发。不是系统开机自启，也不是常驻重启监控。关闭首个窗口不会主动终止 Editor。只共享静态资源，不共享不同 MCP 进程的画布。
+2. **重启电脑后，第一次启动 stdio MCP 时**，它检查固定端口上的健康接口。连接被拒绝才尝试启动一次独立 Editor；后续窗口检测到兼容服务就复用。IDE 若延迟启动 MCP，首次调用才触发。关闭首个窗口不会主动终止 Editor。Editor 只提供静态资源，画布由独立的共享 stdio 后端管理。
 3. 在本机执行以下检查（自定义端口时替换数字），应返回 `service: drawio-editor`、`protocolVersion: 1`、`ready: true`。不兼容或无响应时检查占用者，勿反复刷新或直接结束未知进程。
 
 ```sh
@@ -72,6 +72,8 @@ node -e "fetch('http://127.0.0.1:41391/__drawio_health__',{signal:AbortSignal.ti
 
 ## 日常使用与升级
 
+- 从 0.1.21 起，`--stdio` 命令不变，每条连接独立通信。同一用户、安装路径及相同 `DRAWIO_VIEWER_EDITOR_URL`、`DRAWIO_EDITOR_DIR`、`DRAWIO_OFFLINE`、`DRAWIO_SESSION_GROUP` 原值的连接默认共享临时画布。可选的 `DRAWIO_SESSION_GROUP` 用于静态分组。同组用 `list_diagrams` 查看画布，按完整名称读写。仅在内部使用 `--shared-backend`，不要写进 IDE 配置。
+- 最后一个连接断开后保留 300 秒，重连会取消退出。后端退出后不会恢复临时画布。原地升级前请保存并关闭所有相关连接，等旧后端退出。设置 `DRAWIO_SHARED_STDIO=0` 并重启连接可恢复独立模式。MCP 输出中 `proxy` 的 `log` 字段指向诊断日志，只记录启动、连接、退出和错误码等元数据，不记录 XML。
 - XML、Mermaid 创建及 `load_diagram` 每次都追加四位随机小写字母或数字，例如 `install-check-k9w2`。总长不超过 64；同一实例内重名会重试。不要自行拼接、去掉后缀或省略 `name`。使用 `update_diagram` 修改已有图，不要重新创建。
 - `Finish editing` 只更新临时副本。关闭或重启 MCP 前显式 **Save .drawio**。下次 `load_diagram` 传入已有 `.drawio` 的绝对路径（最多 5,000,000 字节）。加载保留多页原文；显式保存时写回源文件并检查外部改动。多个窗口不要同时写同一文件，随机名不是跨进程锁。
 - `get_snapshot` 返回临时 PNG。`export_diagram` 导出持久文件；同名重复导出会覆盖。每个 MCP 进程仅允许一个后台渲染任务，遇到 `RENDER_BUSY` 请等当前任务结束。离线包不保证图中外链图片和字体可用。

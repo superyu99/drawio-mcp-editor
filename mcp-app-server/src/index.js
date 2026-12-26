@@ -10,7 +10,6 @@ import path from "node:path";
 import { execSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { buildHtml, processAppBundle, processMermaidBundle, processElkBundle, createServer, capabilitiesDeclareUi } from "./shared.js";
 import { resolveIconServiceUrl } from "../../shared/icon-search.js";
 import { libavoidUrls } from "./libavoid-versions.js";
 import { startEditorHost, findEditorDirectory } from "./editor-host.js";
@@ -18,6 +17,17 @@ import { ensureEditor } from "./ensure-editor.js";
 import { resolveEditorEndpoints } from "./editor-endpoints.js";
 import { readOfflineViewerAssets } from "./offline-assets.js";
 import { createRuntimeIdentity, runtimeLog } from "./runtime-identity.js";
+
+const shared = process.argv.includes('--stdio') && process.env.DRAWIO_SHARED_STDIO !== '0';
+const launcher = shared ? await import('./stdio-launcher.js') : null;
+if (shared && !process.argv.includes('--shared-backend'))
+{
+  const identity = createRuntimeIdentity({ entry: fileURLToPath(import.meta.url), buildId: 'proxy', mode: 'stdio' });
+  runtimeLog(identity, 'proxy', { log: launcher.logPath });
+  process.exit(await launcher.launch());
+}
+if (shared) launcher.monitorBackend();
+const { buildHtml, processAppBundle, processMermaidBundle, processElkBundle, createServer, capabilitiesDeclareUi } = await import('./shared.js');
 
 // Build identifier: git SHA + ISO timestamp + "-dirty" if uncommitted
 // changes. Same logic as build-html.js — kept in sync for the Node
@@ -442,9 +452,14 @@ async function startStreamableHTTPServer()
   process.on("SIGTERM", shutdown);
 }
 
-async function startStdioServer()
+async function startStdioServer(stream)
 {
-  await createServer(html, { domain: process.env.DOMAIN, xmlReference, mermaidReference, shapeIndex, iconServiceUrl, buildId, offline: offlineMode, editorDirectory, editorUrl: snapshotEditorUrl, viewerEditorUrl }).connect(new StdioServerTransport());
+  const session = createServer(html, { domain: process.env.DOMAIN, xmlReference, mermaidReference, shapeIndex, iconServiceUrl, buildId, offline: offlineMode, editorDirectory, editorUrl: snapshotEditorUrl, viewerEditorUrl });
+  if (stream)
+  {
+    stream.once('close', function() { session.close().catch(console.error); });
+  }
+  await session.connect(new StdioServerTransport(stream, stream));
   runtimeLog(runtime, "ready", { editor: client.viewerUrl ? "external" : editorHost ? "available" : "missing", editorUrl: snapshotEditorUrl || "none", viewerEditorUrl: viewerEditorUrl || "none" });
 }
 
@@ -452,7 +467,8 @@ async function main()
 {
   if (process.argv.includes("--stdio"))
   {
-    await startStdioServer();
+    if (shared) launcher.serve(startStdioServer, buildId);
+    else await startStdioServer();
   }
   else
   {
@@ -463,6 +479,7 @@ async function main()
 
 main().catch(function(e)
 {
+  if (shared) launcher.failure('startup', e);
   runtimeLog(runtime, "fatal", { error: e?.stack || String(e) });
   process.exit(1);
 });
